@@ -28,7 +28,7 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 
-const apiKey = "YOUR_OPENWEATHERMAP_API_KEY";
+const apiKey = "00c68b8a87f4a8ca6136251a1268f95d";
 
 // Initialize Map
 
@@ -68,6 +68,11 @@ async function getWeather() {
         alert(error.message);
     }
 }
+// Map Click
+
+map.on('click', e => {
+    getWeatherByCoordinates(e.latlng.lat, e.latlng.lng);
+});
 </script>
 
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
