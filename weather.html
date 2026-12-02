@@ -1,175 +1,333 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Weather Forecast Application</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Weather Forecast Application</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <style>
+        body {
+            font-family: Arial;
+            margin: 20px;
+        }
+
+        .container,
+        .forecast-container {
+            display: flex;
+            gap: 15px;
+            flex-wrap: wrap;
+        }
+
+        #map {
+            height: 500px;
+            flex: 1;
+            min-width: 300px;
+        }
+
+        .weather-info {
+            flex: 1;
+            min-width: 250px;
+        }
+
+        .forecast-card {
+            flex: 1;
+            min-width: 150px;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            text-align: center;
+        }
+
+        .forecast-card img {
+            width: 80px;
+        }
+
+        #forecastResult:empty {
+            display: none;
+        }
+
+        .forecast-loading {
+            color: #666;
+        }
+
+        button {
+            padding: 10px 15px;
+            margin: 5px;
+            cursor: pointer;
+        }
+
+        .popup-weather {
+            text-align: center;
+        }
+
+        .popup-weather img {
+            width: 60px;
+        }
+
+        @media (max-width: 700px) {
+            .container {
+                flex-direction: column;
+            }
+
+            #map {
+                height: 400px;
+                flex: none;
+            }
+        }
+    </style>
+
 </head>
+
 <body>
 
-<h1>Weather Forecast Application</h1>
+    <h1>Weather Forecast Application</h1>
 
-<h2>Select Location</h2>
-<button onclick="getGPSLocation()">Use My GPS</button>
-<button onclick="getWeather()">Manual Location</button>
-<p id="locationResult">Select a location to view weather information.</p>
-<hr>
+    <h2>Select Location</h2>
+    <button onclick="getGPSLocation()">Use My GPS</button>
+    <button onclick="getWeather()">Manual Location</button>
+    <p id="locationResult">Select a location to view weather information.</p>
+    <hr>
 
-<div class="container">
-    <div id="map"></div>
-    <div class="weather-info" id="weatherResult">
-        <h2>Current Weather</h2>
+    <div class="container">
+        <div id="map"></div>
+        <div class="weather-info" id="weatherResult">
+            <h2>Current Weather</h2>
+            <p>Loading current weather...</p>
+        </div>
     </div>
-</div>
 
-<hr>
-<div id="forecastResult"></div>
+    <hr>
+    <div id="forecastResult"></div>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script>
-//API key
-const apiKey = "00c68b8a87f4a8ca6136251a1268f95d";
+        // Initialize Map
 
-// Initialize Map
+        const map = L.map('map').setView([8.360, 124.868], 15);
 
-const map = L.map('map').setView([8.360, 124.868], 15);
+        const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            attribution: '&copy; OpenStreetMap'
+        });
 
-const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    attribution: '&copy; OpenStreetMap'
-});
+        const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+            attribution: 'Tiles &copy; Esri'
+        });
 
-const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-    attribution: 'Tiles &copy; Esri'
-});
+        satellite.addTo(map);
+        L.control.layers({ "OpenStreetMap": osm, "Satellite": satellite }).addTo(map);
 
-satellite.addTo(map);
-L.control.layers({ "OpenStreetMap": osm, "Satellite": satellite }).addTo(map);
+        let marker;
 
-let marker;
-// Manual City Search
+        function getWeatherDescription(code) {
+            if (code === 0) return "Clear sky";
+            if (code <= 3) return "Partly cloudy";
+            if (code <= 48) return "Foggy";
+            if (code <= 57) return "Drizzle";
+            if (code <= 67) return "Rain";
+            if (code <= 77) return "Snow";
+            if (code <= 82) return "Rain showers";
+            if (code <= 86) return "Snow showers";
+            if (code >= 95) return "Thunderstorm";
+            return "Unknown conditions";
+        }
 
-async function getWeather() {
-    const city = prompt("Enter a city name:");
-    if (!city) return;
+        function getWeatherIcon(code) {
+            if (code === 0) return "☀️";
+            if (code <= 3) return "⛅";
+            if (code <= 48) return "🌫️";
+            if (code <= 67) return "🌧️";
+            if (code <= 77) return "❄️";
+            if (code <= 82) return "🌦️";
+            if (code <= 86) return "🌨️";
+            if (code >= 95) return "⛈️";
+            return "🌡️";
+        }
 
-    try {
-        const response = await fetch(
-            `https://api.openweathermap.org/data/2.5/weather?q=${encodeURIComponent(city)}&appid=${apiKey}&units=metric`
+        function getGPSLocation() {
+            if (!navigator.geolocation) {
+                alert("Geolocation is not supported by your browser.");
+                return;
+            }
 
-        );
+            document.getElementById("locationResult").innerHTML =
+                "Getting your location...";
 
-        if (!response.ok) throw new Error("City not found.");
+            navigator.geolocation.getCurrentPosition(
+                position => {
+                    getWeatherByCoordinates(
+                        position.coords.latitude,
+                        position.coords.longitude
+                    );
+                },
+                error => {
+                    document.getElementById("locationResult").innerHTML =
+                        "Unable to get your location.";
+                    alert(`GPS Error: ${error.message}`);
+                }
+            );
+        }
 
-        const data = await response.json();
-        getWeatherByCoordinates(data.coord.lat, data.coord.lon);
+        // Manual City Search
 
-    } catch (error) {
-        alert(error.message);
-    }
-}
-// Map Click
+        async function getWeather() {
+            const city = prompt("Enter a city name:");
+            if (!city) return;
 
-map.on('click', e => {
-    getWeatherByCoordinates(e.latlng.lat, e.latlng.lng);
-});
-// Get Current Weather and Forecast
+            try {
+                const response = await fetch(
+                    `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=1&q=${encodeURIComponent(city)}`
+                );
 
-async function getWeatherByCoordinates(lat, lon) {
-    document.getElementById("locationResult").innerHTML = "Loading weather...";
+                if (!response.ok) throw new Error("City not found.");
 
-    try {
-        const url = `https://api.openweathermap.org/data/2.5/`;
+                const data = await response.json();
+                if (!data.length) throw new Error("City not found.");
 
-        const params = `lat=${lat}&lon=${lon}&appid=${apiKey}&units=metric`;
+                const location = data[0];
+                const shortName = location.address?.city ||
+                    location.address?.town ||
+                    location.address?.village ||
+                    location.address?.municipality ||
+                    location.name ||
+                    city;
 
-        // Current Weather
+                getWeatherByCoordinates(
+                    Number(location.lat),
+                    Number(location.lon),
+                    shortName
+                );
 
-        const response = await fetch(`${url}weather?${params}`);
-        if (!response.ok) throw new Error("Unable to retrieve weather.");
+            } catch (error) {
+                alert(error.message);
+            }
+        }
+        // Map Click
 
-        const data = await response.json();
-        const name = `${data.name}, ${data.sys.country}`;
-        const icon = data.weather[0].icon;
-        const description = data.weather[0].description;
+        map.on('click', e => {
+            getWeatherByCoordinates(e.latlng.lat, e.latlng.lng);
+        });
 
-        document.getElementById("locationResult").innerHTML = `Location: ${name}`;
+        // Get Current Weather and Forecast
 
-        document.getElementById("weatherResult").innerHTML = `
+        async function getWeatherByCoordinates(lat, lon, knownName = "") {
+            document.getElementById("locationResult").innerHTML = "Loading weather...";
+            document.getElementById("forecastResult").innerHTML =
+                '<p class="forecast-loading">Loading forecast...</p>';
+
+            try {
+                const weatherUrl =
+                    `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
+                    `&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m` +
+                    `&daily=weather_code,temperature_2m_max,temperature_2m_min` +
+                    `&temperature_unit=celsius&wind_speed_unit=ms&timezone=auto`;
+
+                const response = await fetch(weatherUrl);
+                if (!response.ok) throw new Error("Unable to retrieve weather.");
+
+                const data = await response.json();
+
+                let name = knownName;
+                if (!name) {
+                    try {
+                        const locationResponse = await fetch(
+                            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}`
+                        );
+                        if (locationResponse.ok) {
+                            const locationData = await locationResponse.json();
+                            name = locationData.address?.city ||
+                                locationData.address?.town ||
+                                locationData.address?.village ||
+                                locationData.address?.municipality ||
+                                locationData.address?.county ||
+                                `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+                        }
+                    } catch (error) {
+                        name = `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+                    }
+                }
+                name = name || `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+
+                const description = getWeatherDescription(data.current.weather_code);
+                const temperature = Math.round(data.current.temperature_2m);
+                const icon = getWeatherIcon(data.current.weather_code);
+
+                document.getElementById("locationResult").innerHTML = `Location: ${name}`;
+
+                document.getElementById("weatherResult").innerHTML = `
             <h2>Current Weather</h2>
             <h3>${name}</h3>
-            <img src="https://openweathermap.org/img/wn/${icon}@2x.png">
-            <p>Temperature: ${data.main.temp} °C</p>
+            <p style="font-size: 48px; margin: 10px 0;">${icon}</p>
+            <p>Temperature: ${temperature} °C</p>
             <p>Weather: ${description}</p>
-            <p>Humidity: ${data.main.humidity}%</p>
-            <p>Wind Speed: ${data.wind.speed} m/s</p>
+            <p>Humidity: ${data.current.relative_humidity_2m}%</p>
+            <p>Wind Speed: ${data.current.wind_speed_10m} m/s</p>
             <p>Coordinates: ${lat.toFixed(4)}, ${lon.toFixed(4)}</p>
         `;
 
-        // Update Map Marker
+                // Update Map Marker
 
-        if (marker) marker.setLatLng([lat, lon]);
-        else marker = L.marker([lat, lon]).addTo(map);
+                if (marker) marker.setLatLng([lat, lon]);
+                else marker = L.marker([lat, lon]).addTo(map);
 
-        marker.bindPopup(`
-            <div class="popup-weather">
-                <h3>${name}</h3>
-                <img src="https://openweathermap.org/img/wn/${icon}@2x.png">
-                <h2>${data.main.temp} °C</h2>
-                <p>${description}</p>
-                <p>Humidity: ${data.main.humidity}%</p>
-            </div>
-        `).openPopup();
-map.flyTo([lat, lon], 15);
+                marker.bindPopup(`
+                    <div class="popup-weather">
+                        <h3>${name}</h3>
+                        <p style="font-size: 36px; margin: 8px;">${icon}</p>
+                        <h2>${temperature} °C</h2>
+                        <p>${description}</p>
+                        <p>Humidity: ${data.current.relative_humidity_2m}%</p>
+                    </div>
+                `).openPopup();
 
-        // Five-Day Forecast
+                map.flyTo([lat, lon], 15);
 
-        const forecastResponse = await fetch(`${url}forecast?${params}`);
-        if (!forecastResponse.ok) throw new Error("Unable to retrieve forecast.");
+                // Five-Day Forecast
 
-        const forecastData = await forecastResponse.json();
+                const dailyForecasts = data.daily.time
+                    .slice(0, 5)
+                    .map((date, index) => ({
+                        date,
+                        code: data.daily.weather_code[index],
+                        max: data.daily.temperature_2m_max[index],
+                        min: data.daily.temperature_2m_min[index]
+                    }));
 
-        document.getElementById("forecastResult").innerHTML = `
+                const forecastCards = dailyForecasts.length
+                    ? dailyForecasts.map(item => `
+                        <div class="forecast-card">
+                            <h3>${new Date(`${item.date}T12:00:00`).toLocaleDateString(undefined, {
+                                weekday: "short",
+                                month: "short",
+                                day: "numeric"
+                            })}</h3>
+                            <p style="font-size: 48px; margin: 8px;">${getWeatherIcon(item.code)}</p>
+                            <h2>${Math.round(item.max)} °C</h2>
+                            <p>${getWeatherDescription(item.code)}</p>
+                            <p>Low: ${Math.round(item.min)} °C</p>
+                        </div>
+                    `).join("")
+                    : "<p>No forecast data is available.</p>";
+
+                document.getElementById("forecastResult").innerHTML = `
             <h2>5-Day Weather Forecast</h2>
             <div class="forecast-container">
-                ${forecastData.list.filter(item => item.dt_txt.includes("12:00:00")).map(item => `
-                    <div class="forecast-card">
-                        <h3>${new Date(item.dt_txt).toDateString()}</h3>
-                        <img src="https://openweathermap.org/img/wn/${item.weather[0].icon}@2x.png">
-                        <h2>${item.main.temp} °C</h2>
-                        <p>${item.weather[0].description}</p>
-                        <p>Humidity: ${item.main.humidity}%</p>
-                        <p>Wind: ${item.wind.speed} m/s</p>
-                    </div>
-                `).join('')}
+                ${forecastCards}
             </div>
         `;
 
-    } catch (error) {
-        document.getElementById("locationResult").innerHTML = "Unable to load weather information.";
-        alert(error.message);
-    }
-}
+            } catch (error) {
+                document.getElementById("locationResult").innerHTML = "Unable to load weather information.";
+                document.getElementById("forecastResult").innerHTML =
+                    "<p>No forecast data is available.</p>";
+                alert(error.message);
+            }
+        }
 
-</script>
 
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-          <style>
+        getWeatherByCoordinates(8.360, 124.868);
 
-body { font-family: Arial; margin: 20px; }
-.container, .forecast-container { display: flex; gap: 15px; flex-wrap: wrap; }
-#map { height: 500px; flex: 1; min-width: 300px; }
-.weather-info { flex: 1; min-width: 250px; }
-
-           .forecast-card { flex: 1; min-width: 150px; padding: 15px; border: 1px solid #ddd; border-radius: 8px; text-align: center; }
-.forecast-card img { width: 80px; }
-button { padding: 10px 15px; margin: 5px; cursor: pointer; }
-.popup-weather { text-align: center; }
-.popup-weather img { width: 60px; }
-      @media (max-width: 700px) {
-    .container { flex-direction: column; }
-    #map { height: 400px; flex: none; }
-}
-    </style>
+    </script>
 </body>
 </html>
